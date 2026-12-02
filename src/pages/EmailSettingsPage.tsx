@@ -11,8 +11,28 @@ import { restGet, restInsert, restDelete } from "@/lib/restClient";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { Mail, Save, Send, CheckCircle, XCircle, Clock, Eye, EyeOff, Zap, Users, Server } from "lucide-react";
-import { sendEmail, sendBrevoEmail, getGeneralNotification } from "@/lib/emailService";
+import { Mail, Save, Send, CheckCircle, XCircle, Clock, Eye, EyeOff, Zap, Users, Server, FlaskConical } from "lucide-react";
+import {
+  sendEmail, sendBrevoEmail, getGeneralNotification,
+  caseCreatedEmail, caseUpdatedEmail, hearingScheduledEmail, caseStatusEmail,
+  advocateAssignedEmail, clientOnboardedEmail, invoiceGeneratedEmail,
+  taskAssignedEmail, documentAddedEmail, dailyPlanSampleEmail,
+  type EmailEvent,
+} from "@/lib/emailService";
+
+// Every automatic event + a sample builder, used by the per-event test buttons.
+const SAMPLE_EVENTS: { event: EmailEvent; label: string; make: () => { subject: string; body: string } }[] = [
+  { event: "case_created", label: "Case created", make: () => caseCreatedEmail("ABC/123/2026", "Sample v. Example", "you") },
+  { event: "case_updated", label: "Case updated", make: () => caseUpdatedEmail("ABC/123/2026", "Sample v. Example", "you") },
+  { event: "hearing_scheduled", label: "Hearing scheduled", make: () => hearingScheduledEmail("ABC/123/2026", "05-12-2026", "District Court") },
+  { event: "case_status_update", label: "Status change", make: () => caseStatusEmail("ABC/123/2026", "In Progress") },
+  { event: "advocate_assigned", label: "Advocate assigned", make: () => advocateAssignedEmail("ABC/123/2026", "Adv. Sarda") },
+  { event: "client_onboarded", label: "Client onboarded", make: () => clientOnboardedEmail("Sample Client", "9876543210") },
+  { event: "invoice_generated", label: "Invoice generated", make: () => invoiceGeneratedEmail("INV-001", "Sample Client", "25,000") },
+  { event: "task_assigned", label: "Task assigned", make: () => taskAssignedEmail("Draft written statement", "Assistant", "ABC/123/2026", "05-12-2026", "high") },
+  { event: "document_added", label: "Document added", make: () => documentAddedEmail("Vakalatnama.pdf", "ABC/123/2026") },
+  { event: "daily_plan", label: "Day plan", make: () => dailyPlanSampleEmail() },
+];
 
 interface EmailSettingsRow {
   id?: string;
@@ -245,6 +265,7 @@ function BrevoCard() {
   const [saving, setSaving] = useState(false);
   const [testTo, setTestTo] = useState("");
   const [testing, setTesting] = useState(false);
+  const [testingEvent, setTestingEvent] = useState<string | null>(null);
 
   const statusQuery = useQuery({
     queryKey: ["brevo-integration-status"],
@@ -313,6 +334,27 @@ function BrevoCard() {
     else toast.error(result.error || "Could not send test email");
   };
 
+  // Send a realistic sample of one event — to the typed address, or (blank) the internal team list.
+  const sendSample = async (ev: (typeof SAMPLE_EVENTS)[number]) => {
+    setTestingEvent(ev.event);
+    const c = ev.make();
+    const result = await sendBrevoEmail({
+      event: ev.event,
+      subject: `[Test] ${c.subject}`,
+      body: c.body,
+      to: testTo.trim() || undefined,
+      triggerSource: "manual",
+    });
+    setTestingEvent(null);
+    if (result.success) {
+      toast.success(`Sample "${ev.label}" sent${result.recipients?.length ? ` to ${result.recipients.join(", ")}` : ""}`);
+    } else if (result.skipped) {
+      toast.error("Email is off — enable it and save, then retry.");
+    } else {
+      toast.error(result.error || `Could not send "${ev.label}" sample`);
+    }
+  };
+
   return (
     <Card className="border-primary/30">
       <CardHeader>
@@ -340,7 +382,7 @@ function BrevoCard() {
         <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-4">
           <div>
             <p className="text-sm font-semibold text-foreground flex items-center gap-1.5"><Zap className="h-4 w-4 text-amber-500" />Automatic event emails</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">Master switch for event updates (case created, hearing scheduled, status change, advocate assigned, onboarding, invoice). <strong className="text-foreground">On</strong> = autos fire; <strong className="text-foreground">Off</strong> = only manual/test.</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">One master switch for all event updates — case created &amp; updated, hearing scheduled, status change, advocate assigned, client onboarded, invoice generated, task assigned, document added, and the daily plan. <strong className="text-foreground">On</strong> = autos fire; <strong className="text-foreground">Off</strong> = only manual/test.</p>
           </div>
           <Switch checked={autoSend} onCheckedChange={setAutoSend} aria-label="Enable automatic emails" />
         </div>
@@ -375,9 +417,29 @@ function BrevoCard() {
             <Input id="brevo-name" value={senderName} onChange={(e) => setSenderName(e.target.value)} placeholder="LawMind" />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="brevo-team">Internal team emails</Label>
-            <Input id="brevo-team" value={internalRecipients} onChange={(e) => setInternalRecipients(e.target.value)} placeholder="team@firm.com, admin@firm.com" />
-            <p className="text-[11px] text-muted-foreground">Comma-separated. Every event update goes to these inboxes.</p>
+            <Label htmlFor="brevo-team">Internal team emails — who gets the updates</Label>
+            <Input id="brevo-team" value={internalRecipients} onChange={(e) => setInternalRecipients(e.target.value)} placeholder="admin@firm.com, manmohan@firm.com, assistant@firm.com" />
+            <p className="text-[11px] text-muted-foreground">List the staff who should receive every event update, comma-separated. Add or remove people here anytime.</p>
+          </div>
+        </div>
+
+        {/* Per-event test buttons — send a realistic sample of each automatic email. */}
+        <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <FlaskConical className="h-4 w-4 text-primary" />
+            <p className="text-sm font-semibold text-foreground">Test each event</p>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Each button sends a sample of that event's email. It goes to the address in the test box below if set, otherwise to the internal team.
+            These bypass the automatic switch, but <strong className="text-foreground">Enable email sending</strong> must be on and saved first.
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+            {SAMPLE_EVENTS.map((ev) => (
+              <Button key={ev.event} variant="outline" size="sm" className="justify-start text-xs h-9"
+                onClick={() => sendSample(ev)} disabled={testingEvent !== null}>
+                <Send className="mr-2 h-3.5 w-3.5 shrink-0" />{testingEvent === ev.event ? "Sending..." : ev.label}
+              </Button>
+            ))}
           </div>
         </div>
 

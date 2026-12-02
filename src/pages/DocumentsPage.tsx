@@ -18,6 +18,7 @@ import { R2Upload } from "@/components/R2Upload";
 import { deleteR2File } from "@/lib/r2Upload";
 import { PageLoader } from "@/components/PageLoader";
 import { exportToCSV } from "@/lib/export";
+import { triggerEmail, documentAddedEmail } from "@/lib/emailService";
 
 type DocumentRow = {
   id: string;
@@ -145,6 +146,11 @@ export default function DocumentsPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["documents"] });
+      if (!editId) {
+        const cn = cases.find(c => c.id === form.case_id)?.case_number;
+        const ed = documentAddedEmail(form.title, cn);
+        void triggerEmail("document_added", ed.subject, ed.body, { caseId: form.case_id || null });
+      }
       closeDialog();
       toast.success(editId ? "Document updated successfully" : "Document added successfully");
     },

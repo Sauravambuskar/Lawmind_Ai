@@ -187,8 +187,9 @@ export function getGeneralNotification(subject: string, message: string): SendEm
 // ───────────────────────────────────────────────────────────────────────────
 
 export type EmailEvent =
-  | "case_created" | "hearing_scheduled" | "case_status_update"
-  | "advocate_assigned" | "client_onboarded" | "invoice_generated";
+  | "case_created" | "case_updated" | "hearing_scheduled" | "case_status_update"
+  | "advocate_assigned" | "client_onboarded" | "invoice_generated"
+  | "task_assigned" | "document_added" | "daily_plan";
 
 export interface BrevoSendInput {
   event: EmailEvent | "manual" | "test";
@@ -307,5 +308,38 @@ export function invoiceGeneratedEmail(invoiceNumber: string, clientName: string,
   return {
     subject: `Invoice generated: #${invoiceNumber}`,
     body: `A new invoice has been generated.\n\nInvoice: #${invoiceNumber}\nClient: ${clientName}\nAmount: ₹${amount}`,
+  };
+}
+export function caseUpdatedEmail(caseNumber: string, title: string, by?: string) {
+  return {
+    subject: `Case updated: ${caseNumber}`,
+    body: `A case has been updated in LawMind.\n\nCase No: ${caseNumber}\nTitle: ${title}${by ? `\nUpdated by: ${by}` : ""}\n\nOpen LawMind to review the latest details.`,
+  };
+}
+export function taskAssignedEmail(taskTitle: string, assigneeName?: string, caseNumber?: string, dueDate?: string, priority?: string) {
+  const details = [
+    `Task: ${taskTitle}`,
+    assigneeName ? `Assigned to: ${assigneeName}` : "",
+    priority ? `Priority: ${priority}` : "",
+    dueDate ? `Due date: ${dueDate}` : "",
+    caseNumber ? `Case No: ${caseNumber}` : "",
+  ].filter(Boolean).join("\n");
+  return {
+    subject: `Task assigned: ${taskTitle}${assigneeName ? ` → ${assigneeName}` : ""}`,
+    body: `A task has been assigned in LawMind.\n\n${details}\n\nOpen LawMind → Tasks to begin work.`,
+  };
+}
+export function documentAddedEmail(docTitle: string, caseNumber?: string) {
+  return {
+    subject: `Document added: ${docTitle}`,
+    body: `A new document has been added to LawMind.\n\nDocument: ${docTitle}${caseNumber ? `\nCase No: ${caseNumber}` : ""}\n\nOpen LawMind → Documents to view it.`,
+  };
+}
+/** Sample content for the "Day plan" test button. The real daily plan is built server-side by the cron. */
+export function dailyPlanSampleEmail() {
+  const today = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return {
+    subject: `LawMind — Day Plan for ${today}`,
+    body: `Good morning. Here is a sample of the daily plan the team receives every morning.\n\nTODAY'S HEARINGS\n• (Case No) — (Court) — (Time)\n\nTASKS DUE TODAY\n• (Task) — (Assignee) — (Priority)\n\nThe live version lists the real hearings and tasks for the day.`,
   };
 }

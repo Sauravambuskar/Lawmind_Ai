@@ -14,6 +14,7 @@ import {
   type TaskRow, type TaskStatus, type TaskUpdateRow, type TeamMember,
 } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
+import { triggerEmail, taskAssignedEmail } from "@/lib/emailService";
 
 export function useTeamMembers() {
   return useQuery({
@@ -72,7 +73,8 @@ export function StatusPill({ status }: { status: TaskStatus }) {
  * to assign, reassign or unassign.
  */
 export function AssigneeControl({ task, members, canAssign, actorId, compact = false }: {
-  task: Pick<TaskRow, "id" | "case_id" | "assigned_to">;
+  task: Pick<TaskRow, "id" | "case_id" | "assigned_to"> &
+    Partial<Pick<TaskRow, "title" | "priority" | "due_date">> & { cases?: { case_number?: string } | null };
   members: TeamMember[];
   canAssign: boolean;
   actorId: string;
@@ -99,6 +101,10 @@ export function AssigneeControl({ task, members, canAssign, actorId, compact = f
     try {
       await assignTask(task, assignee, actorId);
       invalidate();
+      if (assignee) {
+        const te = taskAssignedEmail(task.title || "Task", memberName(members, assignee), task.cases?.case_number, task.due_date ?? undefined, task.priority);
+        void triggerEmail("task_assigned", te.subject, te.body, { caseId: task.case_id });
+      }
       toast.success(assignee ? `Assigned to ${memberName(members, assignee)}` : "Task unassigned");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to change assignee");

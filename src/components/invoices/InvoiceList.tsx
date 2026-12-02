@@ -15,6 +15,7 @@ import { TablePagination } from "@/components/TablePagination";
 import { DeleteConfirm } from "@/components/DeleteConfirm";
 import { exportToCSV } from "@/lib/export";
 import { useDeferredSearch } from "@/hooks/useDeferredSearch";
+import { triggerEmail, invoiceGeneratedEmail } from "@/lib/emailService";
 
 const emptyForm = { invoice_number: "", amount: "", tax: "", client_id: "", case_id: "", due_date: "", notes: "", status: "draft" };
 const invoiceStatuses = ["all", "draft", "sent", "partial", "paid", "overdue", "cancelled"];
@@ -57,6 +58,12 @@ export function InvoiceList({ invoices, clients, cases, payments }: Props) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      if (!editId) {
+        const total = (parseFloat(form.amount) || 0) + (parseFloat(form.tax) || 0);
+        const clientName = clients.find((c: any) => c.id === form.client_id)?.name || "—";
+        const ei = invoiceGeneratedEmail(form.invoice_number, clientName, total.toLocaleString("en-IN"));
+        void triggerEmail("invoice_generated", ei.subject, ei.body, { caseId: form.case_id || null, clientId: form.client_id || null });
+      }
       closeDialog();
       toast.success(editId ? "Invoice updated" : "Invoice created");
     },

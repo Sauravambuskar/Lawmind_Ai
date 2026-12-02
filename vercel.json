@@ -17,6 +17,10 @@
     {
       "path": "/api/sms-hearing-reminders",
       "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/daily-plan-cron",
+      "schedule": "30 3 * * *"
     }
   ],
   "headers": [

@@ -14,6 +14,7 @@ import {
   type TaskPriority, type TaskRow, type TaskStatus, type TeamMember,
 } from "@/lib/tasks";
 import { useInvalidateTasks } from "@/components/tasks/TaskBits";
+import { triggerEmail, taskAssignedEmail } from "@/lib/emailService";
 
 const NONE = "__none";
 
@@ -93,6 +94,10 @@ export function TaskFormDialog({ open, onOpenChange, editTask, fixedCaseId, memb
         }
         if (assigneeChanged) {
           await logTaskUpdate({ task_id: editTask.id, case_id: caseId, user_id: actorId, kind: assignee ? "assigned" : "unassigned", assignee: assignee ?? editTask.assigned_to });
+          if (assignee) {
+            const te = taskAssignedEmail(base.title, memberName(members, assignee), cases.find(c => c.id === caseId)?.case_number, base.due_date ?? undefined, form.priority);
+            void triggerEmail("task_assigned", te.subject, te.body, { caseId });
+          }
         }
         return;
       }
@@ -107,7 +112,11 @@ export function TaskFormDialog({ open, onOpenChange, editTask, fixedCaseId, memb
       }, { returning: true });
       if (created) {
         await logTaskUpdate({ task_id: created.id, case_id: caseId, user_id: actorId, kind: "created", status: sp.status, progress: sp.progress });
-        if (assignee) await logTaskUpdate({ task_id: created.id, case_id: caseId, user_id: actorId, kind: "assigned", assignee });
+        if (assignee) {
+          await logTaskUpdate({ task_id: created.id, case_id: caseId, user_id: actorId, kind: "assigned", assignee });
+          const te = taskAssignedEmail(base.title, memberName(members, assignee), cases.find(c => c.id === caseId)?.case_number, base.due_date ?? undefined, form.priority);
+          void triggerEmail("task_assigned", te.subject, te.body, { caseId });
+        }
       }
     },
     onSuccess: () => {

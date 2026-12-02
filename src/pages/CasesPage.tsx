@@ -23,7 +23,7 @@ import { logCaughtError } from "@/lib/errorLog";
 import { CASE_STATUSES, CASE_STATUS_FILTER, CASE_STATUS_CONFIG, type CaseStatus } from "@/lib/constants";
 import { restGet, restGetAll, restInsert, restUpdate, restDelete } from "@/lib/restClient";
 import { triggerSms } from "@/lib/smsService";
-import { triggerEmail, caseCreatedEmail, advocateAssignedEmail } from "@/lib/emailService";
+import { triggerEmail, caseCreatedEmail, caseUpdatedEmail, advocateAssignedEmail } from "@/lib/emailService";
 import { isValidCnr, syncCaseWithECourts, fetchCaseSnapshotForImport, snapshotToCaseFields, saveInitialSnapshot, type ECourtsSnapshot } from "@/lib/ecourts";
 
 type CaseRow = {
@@ -223,6 +223,11 @@ export default function CasesPage() {
       if (!editId && !wasLink) {
         const ec = caseCreatedEmail(form.case_number, form.title, user?.email ?? undefined);
         void triggerEmail("case_created", ec.subject, ec.body, { clientId: form.client_id || null });
+      }
+      // Any edit to an existing case → internal "case updated" email.
+      if (editId) {
+        const eu = caseUpdatedEmail(form.case_number, form.title, user?.email ?? undefined);
+        void triggerEmail("case_updated", eu.subject, eu.body, { caseId: editId, clientId: form.client_id || null });
       }
       if (newAdvocate && newAdvocate !== prevAdvocateRef.current) {
         const advName = advocates.find((a) => a.id === newAdvocate)?.name;
