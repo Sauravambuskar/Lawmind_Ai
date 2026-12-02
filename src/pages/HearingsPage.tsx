@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { restGet, restGetAll, restInsert, restUpdate, restDelete } from "@/lib/restClient";
 import { triggerSms } from "@/lib/smsService";
+import { triggerEmail, hearingScheduledEmail } from "@/lib/emailService";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { usePagination } from "@/hooks/usePagination";
@@ -111,14 +112,18 @@ export default function HearingsPage() {
       if (!editId && form.case_id && form.hearing_date) {
         void (async () => {
           try {
-            const rows = await restGet<{ case_number: string; clients: { phone: string | null } | null }>(
-              `cases?select=case_number,clients(phone)&id=eq.${form.case_id}&limit=1`,
+            const rows = await restGet<{ case_number: string; court_name: string | null; clients: { phone: string | null; email: string | null } | null }>(
+              `cases?select=case_number,court_name,clients(phone,email)&id=eq.${form.case_id}&limit=1`,
             );
             const row = rows[0];
             const phone = row?.clients?.phone;
+            const when = format(new Date(form.hearing_date), "dd-MM-yyyy");
             if (row?.case_number && phone) {
-              const when = format(new Date(form.hearing_date), "dd-MM-yyyy");
               await triggerSms("hearing_created", "hearing_scheduled", phone, [row.case_number, when]);
+            }
+            if (row?.case_number) {
+              const eh = hearingScheduledEmail(row.case_number, when, form.court_name || row.court_name || undefined);
+              await triggerEmail("hearing_scheduled", eh.subject, eh.body, { clientEmail: row.clients?.email || null, caseId: form.case_id });
             }
           } catch { /* never block hearing creation */ }
         })();

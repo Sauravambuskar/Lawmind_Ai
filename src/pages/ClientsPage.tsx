@@ -19,6 +19,7 @@ import { CSVImport } from "@/components/CSVImport";
 import { PageLoader } from "@/components/PageLoader";
 import { useDeferredSearch } from "@/hooks/useDeferredSearch";
 import { triggerSms } from "@/lib/smsService";
+import { triggerEmail, clientOnboardedEmail } from "@/lib/emailService";
 
 const emptyForm = { name: "", email: "", phone: "", city: "", state: "", country: "" };
 const fields = [
@@ -62,7 +63,11 @@ export default function ClientsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["clients"] });
       // Automatic onboarding SMS (opt-in: only fires if the template's auto-send is on)
-      if (!editId) void triggerSms("client_onboarded", "client_onboarding", form.phone, [form.name]);
+      if (!editId) {
+        void triggerSms("client_onboarded", "client_onboarding", form.phone, [form.name]);
+        const eo = clientOnboardedEmail(form.name, form.phone);
+        void triggerEmail("client_onboarded", eo.subject, eo.body, { clientEmail: form.email || null });
+      }
       closeDialog();
       toast.success(editId ? "Client profile updated" : "Client profile added");
     },

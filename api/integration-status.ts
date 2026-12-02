@@ -4,6 +4,7 @@ import {
   getIntegrationSettings,
   hasR2Settings,
   hasFast2SmsSettings,
+  hasBrevoSettings,
   masked,
 } from "./_integration-settings.js";
 import { encryptSecret } from "./_secret-crypto.js";
@@ -46,9 +47,13 @@ const editableFields = [
   "ecourts_api_key",
   "fast2sms_api_key",
   "fast2sms_sender_id",
+  "brevo_api_key",
+  "brevo_sender_email",
+  "brevo_sender_name",
+  "brevo_internal_recipients",
 ] as const;
 
-const encryptedFields = new Set(["r2_account_id", "r2_access_key_id", "r2_secret_access_key", "ecourts_api_key", "fast2sms_api_key"]);
+const encryptedFields = new Set(["r2_account_id", "r2_access_key_id", "r2_secret_access_key", "ecourts_api_key", "fast2sms_api_key", "brevo_api_key"]);
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   privateHeaders(res);
@@ -124,6 +129,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
         update.sms_default_mode = mode;
       }
+      // Brevo email settings
+      if (typeof body.brevo_sender_email === "string" && body.brevo_sender_email.trim()
+        && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.brevo_sender_email.trim())) {
+        return res.status(400).json({ error: "Enter a valid Brevo sender email (must be a verified sender in Brevo)" });
+      }
+      if (typeof body.brevo_internal_recipients === "string" && body.brevo_internal_recipients.trim()) {
+        const emails = body.brevo_internal_recipients.split(/[\s,;]+/).filter(Boolean);
+        const bad = emails.filter((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+        if (bad.length) return res.status(400).json({ error: `Invalid team email(s): ${bad.join(", ")}` });
+        update.brevo_internal_recipients = Array.from(new Set(emails.map((e) => e.toLowerCase()))).join(", ");
+      } else if (body.brevo_internal_recipients === "") {
+        update.brevo_internal_recipients = null; // cleared
+      }
+      if (typeof body.brevo_enabled !== "undefined") update.brevo_enabled = Boolean(body.brevo_enabled);
+      if (typeof body.brevo_auto_send !== "undefined") update.brevo_auto_send = Boolean(body.brevo_auto_send);
+      if (typeof body.brevo_email_clients !== "undefined") update.brevo_email_clients = Boolean(body.brevo_email_clients);
 
       const saveResponse = await fetch(`${supabaseUrl}/rest/v1/integration_settings?on_conflict=id`, {
         method: "POST",
@@ -171,6 +192,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       smsAutoSend: settings.fast2smsAutoSend,
       smsDefaultNumber: settings.smsDefaultNumber || null,
       smsDefaultMode: settings.smsDefaultMode,
+      email: hasBrevoSettings(settings),
+      emailEnabled: settings.brevoEnabled,
+      emailAutoSend: settings.brevoAutoSend,
+      emailClients: settings.brevoEmailClients,
+      emailInternalRecipients: settings.brevoInternalRecipients || null,
+      emailSenderEmail: settings.brevoSenderEmail || null,
+      emailSenderName: settings.brevoSenderName || null,
       masked: {
         r2AccountId: masked(settings.r2AccountId),
         r2AccessKeyId: masked(settings.r2AccessKeyId),
@@ -180,6 +208,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         cronSecret: settings.cronSecret ? "Vercel managed" : null,
         fast2smsApiKey: masked(settings.fast2smsApiKey),
         fast2smsSenderId: settings.fast2smsSenderId || null,
+        brevoApiKey: masked(settings.brevoApiKey),
       },
     });
   } catch {

@@ -26,6 +26,7 @@ import { DeleteConfirm } from "@/components/DeleteConfirm";
 import { deleteR2File } from "@/lib/r2Upload";
 import { restGet, restGetAll, restGetOne, restInsert, restUpdate, restDelete } from "@/lib/restClient";
 import { triggerSms } from "@/lib/smsService";
+import { triggerEmail, caseStatusEmail } from "@/lib/emailService";
 import { useAIConfig } from "@/hooks/useAIConfig";
 import { sendAIMessageWithFailover } from "@/lib/ai-providers";
 import { CaseTasksPanel } from "@/components/tasks/CaseTasksPanel";
@@ -163,6 +164,11 @@ function StatusChanger({ caseId, currentStatus, caseNumber, clientId, sConf, que
             if (phone) await triggerSms("case_status_changed", "case_status_update", phone, [caseNumber]);
           } catch { /* never block status change */ }
         })();
+      }
+      // Internal email update (Brevo) — fires even without a linked client
+      if (caseNumber) {
+        const es = caseStatusEmail(caseNumber, newStatus);
+        void triggerEmail("case_status_update", es.subject, es.body, { caseId });
       }
     } catch (e: any) {
       toast.error(e.message || "Failed to change status");

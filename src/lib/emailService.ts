@@ -178,3 +178,134 @@ export function getGeneralNotification(subject: string, message: string): SendEm
     template: "general",
   };
 }
+
+// ───────────────────────────────────────────────────────────────────────────
+// Brevo (server-side) — the primary email path. The API key stays on the server
+// in the integration_settings vault; the browser only passes event content and
+// (optionally) the client's address. Internal-team recipients are resolved
+// server-side, so event updates always reach the team even if no client email.
+// ───────────────────────────────────────────────────────────────────────────
+
+export type EmailEvent =
+  | "case_created" | "hearing_scheduled" | "case_status_update"
+  | "advocate_assigned" | "client_onboarded" | "invoice_generated";
+
+export interface BrevoSendInput {
+  event: EmailEvent | "manual" | "test";
+  subject: string;
+  body: string;
+  /** Explicit recipients (manual/test). When omitted, the server uses the internal team list. */
+  to?: string | string[];
+  clientEmail?: string | null;
+  triggerSource?: string;
+  caseId?: string | null;
+  clientId?: string | null;
+}
+
+export interface BrevoSendResult {
+  success: boolean;
+  skipped?: boolean;
+  reason?: string;
+  messageId?: string | null;
+  recipients?: string[];
+  error?: string;
+}
+
+async function brevoAuthHeader(): Promise<Record<string, string>> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw new Error("Your session has expired. Please sign in again.");
+  return { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+}
+
+/** Send a transactional email via the server-side Brevo function. */
+export async function sendBrevoEmail(input: BrevoSendInput): Promise<BrevoSendResult> {
+  try {
+    const response = await fetch("/api/email-send", {
+      method: "POST",
+      headers: await brevoAuthHeader(),
+      body: JSON.stringify({
+        event: input.event,
+        subject: input.subject,
+        body: input.body,
+        to: input.to,
+        client_email: input.clientEmail ?? undefined,
+        trigger_source: input.triggerSource || "manual",
+        case_id: input.caseId ?? undefined,
+        client_id: input.clientId ?? undefined,
+      }),
+    });
+    const data = (await response.json().catch(() => ({}))) as BrevoSendResult & { skipped?: boolean };
+    if (data.skipped) return { success: false, skipped: true, reason: data.reason };
+    if (!response.ok || !data.success) {
+      return { success: false, error: data.error || `Email failed (${response.status})` };
+    }
+    return { success: true, messageId: data.messageId, recipients: data.recipients };
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : "Could not send email" };
+  }
+}
+
+/**
+ * Fire an automatic event email. Safe to call from create/update flows: it never
+ * throws, and the server silently skips it unless email is enabled and the global
+ * auto-send switch is on. Internal recipients come from the server.
+ */
+export async function triggerEmail(
+  event: EmailEvent,
+  subject: string,
+  body: string,
+  opts: { clientEmail?: string | null; caseId?: string | null; clientId?: string | null } = {},
+): Promise<void> {
+  try {
+    await sendBrevoEmail({
+      event,
+      subject,
+      body,
+      clientEmail: opts.clientEmail ?? null,
+      caseId: opts.caseId ?? null,
+      clientId: opts.clientId ?? null,
+      triggerSource: `auto:${event}`,
+    });
+  } catch {
+    // Automatic email must never break the primary action.
+  }
+}
+
+// Event content builders — plain text; the server wraps it in branded HTML.
+export function caseCreatedEmail(caseNumber: string, title: string, by?: string) {
+  return {
+    subject: `New case created: ${caseNumber}`,
+    body: `A new case has been created in LawMind.\n\nCase No: ${caseNumber}\nTitle: ${title}${by ? `\nCreated by: ${by}` : ""}\n\nOpen LawMind to view the full case.`,
+  };
+}
+export function hearingScheduledEmail(caseNumber: string, hearingDate: string, court?: string) {
+  return {
+    subject: `Hearing scheduled: ${caseNumber} — ${hearingDate}`,
+    body: `A hearing has been scheduled.\n\nCase No: ${caseNumber}\nHearing date: ${hearingDate}${court ? `\nCourt: ${court}` : ""}\n\nPlease ensure preparation and presence on time.`,
+  };
+}
+export function caseStatusEmail(caseNumber: string, status: string) {
+  return {
+    subject: `Case status updated: ${caseNumber}`,
+    body: `The status of case ${caseNumber} has been updated to "${status}".\n\nOpen LawMind for details.`,
+  };
+}
+export function advocateAssignedEmail(caseNumber: string, advocateName: string) {
+  return {
+    subject: `Advocate assigned: ${caseNumber}`,
+    body: `${advocateName} has been assigned to case ${caseNumber}.`,
+  };
+}
+export function clientOnboardedEmail(clientName: string, phone?: string) {
+  return {
+    subject: `New client onboarded: ${clientName}`,
+    body: `A new client has been added to LawMind.\n\nName: ${clientName}${phone ? `\nPhone: ${phone}` : ""}`,
+  };
+}
+export function invoiceGeneratedEmail(invoiceNumber: string, clientName: string, amount: string) {
+  return {
+    subject: `Invoice generated: #${invoiceNumber}`,
+    body: `A new invoice has been generated.\n\nInvoice: #${invoiceNumber}\nClient: ${clientName}\nAmount: ₹${amount}`,
+  };
+}

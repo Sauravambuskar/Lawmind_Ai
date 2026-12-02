@@ -4,13 +4,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { restGet, restInsert, restDelete } from "@/lib/restClient";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { Mail, Save, Send, CheckCircle, XCircle, Clock } from "lucide-react";
-import { sendEmail, getGeneralNotification } from "@/lib/emailService";
+import { Mail, Save, Send, CheckCircle, XCircle, Clock, Eye, EyeOff, Zap, Users, Server } from "lucide-react";
+import { sendEmail, sendBrevoEmail, getGeneralNotification } from "@/lib/emailService";
 
 interface EmailSettingsRow {
   id?: string;
@@ -119,13 +121,15 @@ export default function EmailSettingsPage({ embedded = false }: { embedded?: boo
     <div className="space-y-6 animate-in fade-in duration-500">
       {!embedded && <PageHeader title="Email Settings" breadcrumbs={[{ label: "Dashboard", path: "/" }, { label: "Setup" }, { label: "API Settings" }]} />}
 
+      <BrevoCard />
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Settings Form */}
         <div className="lg:col-span-2 space-y-6">
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Mail className="w-5 h-5 text-primary" />Email Provider Configuration</CardTitle>
-              <CardDescription>Configure how LawMind sends emails (hearing reminders, invoices, notifications)</CardDescription>
+              <CardTitle className="flex items-center gap-2"><Mail className="w-5 h-5 text-muted-foreground" />Alternative provider (EmailJS / SMTP)</CardTitle>
+              <CardDescription>Optional legacy/front-end provider. Brevo above is the recommended server-side path.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div>
@@ -212,5 +216,179 @@ export default function EmailSettingsPage({ embedded = false }: { embedded?: boo
         </div>
       </div>
     </div>
+  );
+}
+
+interface BrevoStatus {
+  email: boolean;
+  emailEnabled: boolean;
+  emailAutoSend: boolean;
+  emailClients: boolean;
+  emailInternalRecipients: string | null;
+  emailSenderEmail: string | null;
+  emailSenderName: string | null;
+  masked: { brevoApiKey: string | null };
+}
+
+function BrevoCard() {
+  const { session } = useAuth();
+  const token = session?.access_token || "";
+
+  const [apiKey, setApiKey] = useState("");
+  const [senderEmail, setSenderEmail] = useState("");
+  const [senderName, setSenderName] = useState("LawMind");
+  const [internalRecipients, setInternalRecipients] = useState("");
+  const [enabled, setEnabled] = useState(false);
+  const [autoSend, setAutoSend] = useState(false);
+  const [emailClients, setEmailClients] = useState(false);
+  const [showKey, setShowKey] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [testTo, setTestTo] = useState("");
+  const [testing, setTesting] = useState(false);
+
+  const statusQuery = useQuery({
+    queryKey: ["brevo-integration-status"],
+    queryFn: async () => {
+      const response = await fetch("/api/integration-status", { headers: { Authorization: `Bearer ${token}` } });
+      if (!response.ok) throw new Error("Could not read email status");
+      return (await response.json()) as BrevoStatus;
+    },
+    enabled: Boolean(token),
+  });
+
+  useEffect(() => {
+    const d = statusQuery.data;
+    if (!d) return;
+    setSenderEmail((prev) => prev || d.emailSenderEmail || "");
+    setSenderName((prev) => (prev && prev !== "LawMind" ? prev : d.emailSenderName || "LawMind"));
+    setInternalRecipients((prev) => prev || d.emailInternalRecipients || "");
+    setEnabled(d.emailEnabled);
+    setAutoSend(d.emailAutoSend);
+    setEmailClients(d.emailClients);
+  }, [statusQuery.data]);
+
+  const status = statusQuery.data;
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const payload: Record<string, unknown> = {
+        brevo_enabled: enabled,
+        brevo_auto_send: autoSend,
+        brevo_email_clients: emailClients,
+        brevo_sender_email: senderEmail.trim(),
+        brevo_sender_name: senderName.trim(),
+        brevo_internal_recipients: internalRecipients.trim(),
+      };
+      if (apiKey.trim()) payload.brevo_api_key = apiKey.trim();
+      const response = await fetch("/api/integration-status", {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Could not save email settings");
+      setApiKey("");
+      toast.success("Brevo email settings saved");
+      await statusQuery.refetch();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save email settings");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const sendTest = async () => {
+    if (!testTo.trim()) { toast.error("Enter an email address to send the test to"); return; }
+    setTesting(true);
+    const result = await sendBrevoEmail({
+      event: "test",
+      subject: "LawMind test email (Brevo)",
+      body: "This is a test email sent through Brevo.\n\n✅ If you received this, your LawMind email integration is working.",
+      to: testTo.trim(),
+      triggerSource: "manual",
+    });
+    setTesting(false);
+    if (result.success) toast.success(`Test email sent to ${testTo.trim()}`);
+    else toast.error(result.error || "Could not send test email");
+  };
+
+  return (
+    <Card className="border-primary/30">
+      <CardHeader>
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <CardTitle className="flex items-center gap-2"><Server className="w-5 h-5 text-primary" />Brevo email (server-side, recommended)</CardTitle>
+            <CardDescription>Free transactional email (300/day). The API key is stored encrypted on the server and never sent to browsers. Emails are transactional, so they land in Primary/Updates — not Promotions.</CardDescription>
+          </div>
+          {status && (status.email ? (
+            <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400"><CheckCircle className="h-4 w-4" />Configured</span>
+          ) : (
+            <span className="flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400"><XCircle className="h-4 w-4" />Needs setup</span>
+          ))}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-4">
+          <div>
+            <p className="text-sm font-semibold text-foreground">Enable email sending</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">When off, both manual and automatic emails are blocked.</p>
+          </div>
+          <Switch checked={enabled} onCheckedChange={setEnabled} aria-label="Enable email sending" />
+        </div>
+
+        <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-4">
+          <div>
+            <p className="text-sm font-semibold text-foreground flex items-center gap-1.5"><Zap className="h-4 w-4 text-amber-500" />Automatic event emails</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Master switch for event updates (case created, hearing scheduled, status change, advocate assigned, onboarding, invoice). <strong className="text-foreground">On</strong> = autos fire; <strong className="text-foreground">Off</strong> = only manual/test.</p>
+          </div>
+          <Switch checked={autoSend} onCheckedChange={setAutoSend} aria-label="Enable automatic emails" />
+        </div>
+
+        <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-4">
+          <div>
+            <p className="text-sm font-semibold text-foreground flex items-center gap-1.5"><Users className="h-4 w-4 text-sky-500" />Also email clients</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Off = only the internal team is emailed (safe default). On = the related client is emailed too, when their address is known.</p>
+          </div>
+          <Switch checked={emailClients} onCheckedChange={setEmailClients} aria-label="Also email clients" />
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <Label htmlFor="brevo-key">Brevo API key</Label>
+            <div className="relative">
+              <Input id="brevo-key" type={showKey ? "text" : "password"} value={apiKey} onChange={(e) => setApiKey(e.target.value)}
+                placeholder={status?.masked.brevoApiKey || "xkeysib-..."} autoComplete="new-password" className="pr-10" />
+              <button type="button" onClick={() => setShowKey((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label={showKey ? "Hide key" : "Show key"}>
+                {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            {status?.masked.brevoApiKey && <p className="text-[11px] text-muted-foreground">Saved: {status.masked.brevoApiKey}. Leave blank to keep it.</p>}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="brevo-sender">Sender email (verified in Brevo)</Label>
+            <Input id="brevo-sender" value={senderEmail} onChange={(e) => setSenderEmail(e.target.value)} placeholder="no-reply@yourdomain.com" />
+            <p className="text-[11px] text-muted-foreground">Must be a sender/domain you verified in Brevo.</p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="brevo-name">Sender name</Label>
+            <Input id="brevo-name" value={senderName} onChange={(e) => setSenderName(e.target.value)} placeholder="LawMind" />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="brevo-team">Internal team emails</Label>
+            <Input id="brevo-team" value={internalRecipients} onChange={(e) => setInternalRecipients(e.target.value)} placeholder="team@firm.com, admin@firm.com" />
+            <p className="text-[11px] text-muted-foreground">Comma-separated. Every event update goes to these inboxes.</p>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex gap-2">
+            <Input value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="Send a test to..." className="w-56" />
+            <Button variant="outline" onClick={sendTest} disabled={testing}><Send className="mr-2 h-4 w-4" />{testing ? "Sending..." : "Send test"}</Button>
+          </div>
+          <Button onClick={save} disabled={saving}><Save className="mr-2 h-4 w-4" />{saving ? "Saving..." : "Save Brevo settings"}</Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

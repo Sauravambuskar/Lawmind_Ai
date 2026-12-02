@@ -14,6 +14,13 @@ export interface RuntimeIntegrationSettings {
   fast2smsAutoSend: boolean;
   smsDefaultNumber: string;
   smsDefaultMode: "off" | "copy" | "route";
+  brevoApiKey: string;
+  brevoSenderEmail: string;
+  brevoSenderName: string;
+  brevoEnabled: boolean;
+  brevoAutoSend: boolean;
+  brevoInternalRecipients: string;
+  brevoEmailClients: boolean;
 }
 
 interface StoredSettingsRow {
@@ -29,6 +36,13 @@ interface StoredSettingsRow {
   fast2sms_auto_send?: boolean | null;
   sms_default_number?: string | null;
   sms_default_mode?: string | null;
+  brevo_api_key?: string | null;
+  brevo_sender_email?: string | null;
+  brevo_sender_name?: string | null;
+  brevo_enabled?: boolean | null;
+  brevo_auto_send?: boolean | null;
+  brevo_internal_recipients?: string | null;
+  brevo_email_clients?: boolean | null;
 }
 
 const defaults = (): RuntimeIntegrationSettings => ({
@@ -46,6 +60,13 @@ const defaults = (): RuntimeIntegrationSettings => ({
   smsDefaultNumber: process.env.SMS_DEFAULT_NUMBER || "",
   smsDefaultMode: (process.env.SMS_DEFAULT_MODE === "copy" || process.env.SMS_DEFAULT_MODE === "route")
     ? process.env.SMS_DEFAULT_MODE : "off",
+  brevoApiKey: process.env.BREVO_API_KEY || "",
+  brevoSenderEmail: process.env.BREVO_SENDER_EMAIL || "",
+  brevoSenderName: process.env.BREVO_SENDER_NAME || "LawMind",
+  brevoEnabled: process.env.BREVO_ENABLED === "true",
+  brevoAutoSend: process.env.BREVO_AUTO_SEND === "true",
+  brevoInternalRecipients: process.env.BREVO_INTERNAL_RECIPIENTS || "",
+  brevoEmailClients: process.env.BREVO_EMAIL_CLIENTS === "true",
 });
 
 let cached: { value: RuntimeIntegrationSettings; expiresAt: number } | null = null;
@@ -88,6 +109,13 @@ export async function getIntegrationSettings(): Promise<RuntimeIntegrationSettin
       fast2smsAutoSend: typeof row.fast2sms_auto_send === "boolean" ? row.fast2sms_auto_send : fallback.fast2smsAutoSend,
       smsDefaultNumber: row.sms_default_number || fallback.smsDefaultNumber,
       smsDefaultMode: (row.sms_default_mode === "copy" || row.sms_default_mode === "route") ? row.sms_default_mode : "off",
+      brevoApiKey: row.brevo_api_key ? decryptSecret(row.brevo_api_key) : fallback.brevoApiKey,
+      brevoSenderEmail: row.brevo_sender_email || fallback.brevoSenderEmail,
+      brevoSenderName: row.brevo_sender_name || fallback.brevoSenderName,
+      brevoEnabled: typeof row.brevo_enabled === "boolean" ? row.brevo_enabled : fallback.brevoEnabled,
+      brevoAutoSend: typeof row.brevo_auto_send === "boolean" ? row.brevo_auto_send : fallback.brevoAutoSend,
+      brevoInternalRecipients: row.brevo_internal_recipients || fallback.brevoInternalRecipients,
+      brevoEmailClients: typeof row.brevo_email_clients === "boolean" ? row.brevo_email_clients : fallback.brevoEmailClients,
     };
     cached = { value, expiresAt: Date.now() + 30_000 };
     return value;
@@ -107,6 +135,10 @@ export function hasR2Settings(settings: RuntimeIntegrationSettings): boolean {
 
 export function hasFast2SmsSettings(settings: RuntimeIntegrationSettings): boolean {
   return Boolean(settings.fast2smsApiKey && settings.fast2smsSenderId);
+}
+
+export function hasBrevoSettings(settings: RuntimeIntegrationSettings): boolean {
+  return Boolean(settings.brevoApiKey && settings.brevoSenderEmail);
 }
 
 export function masked(value: string): string | null {
