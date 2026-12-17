@@ -30,7 +30,7 @@ const LEGAL_TIPS = [
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
 
   const currentQuote = LEGAL_TIPS[Math.floor(Date.now() / (3 * 60 * 60 * 1000)) % LEGAL_TIPS.length];
 
@@ -69,8 +69,6 @@ export default function Dashboard() {
   const recentActivity = allCases.slice(0, 5).map((c: any) => ({
     type: "Case", label: c.title, time: c.created_at,
   }));
-
-  const profile = { full_name: "Adv. Manmohan Sarda" };
 
   const overdueInvoices: any[] = [];
 
@@ -124,7 +122,7 @@ export default function Dashboard() {
     return "Good Evening";
   })();
 
-  const displayName = profile.full_name || user?.email?.split("@")[0] || "Counsellor";
+  const displayName = profile?.full_name || user?.email?.split("@")[0] || "Counsellor";
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
